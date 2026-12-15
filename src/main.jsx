@@ -53,9 +53,27 @@ function App(){
  useEffect(()=>{
  setFree([]);pick(null)
  if(page!=='book'||!allowed||!a||!b||a>=b)return
- let active=true
- act('free',range(a,b)).then(rows=>{if(active)setFree(rows)}).catch(()=>{if(active)say(t('ตรวจเวลาไม่ได้','Could not load availability'))})
- return ()=>{active=false}
+ let active=true, checking=false
+ async function refreshAvailability(){
+   if(document.hidden||checking)return
+   checking=true
+   try{
+     const rows=await act('free',range(a,b))
+     if(!active)return
+     setFree(rows)
+     pick(current=>rows.includes(current)?current:null)
+   }catch{
+     if(active){setFree([]);pick(null);say(t('ตรวจเวลาไม่ได้','Could not load availability'))}
+   }finally{checking=false}
+ }
+ refreshAvailability()
+ const timer=setInterval(refreshAvailability,10000)
+ document.addEventListener('visibilitychange',refreshAvailability)
+ return ()=>{
+   active=false
+   clearInterval(timer)
+   document.removeEventListener('visibilitychange',refreshAvailability)
+ }
  },[page,a,b,data])
  const times=<><div className="times">{[[a,A,t('เริ่ม','Start')],[b,B,t('สิ้นสุด','End')]].map(([value,set,label])=><label key={label}>{label}<input type="datetime-local" required value={value} onChange={e=>set(e.target.value)}/></label>)}</div><small>{t('เวลาไทย · เวลางานปกติ','Bangkok time · Regular hours')} 08:00–17:00</small></>
  const tabs=allowed?[['trips',t('ตารางงาน','Trips')],...(!dr?[['book',t('จองใหม่','Book')]]:[]),...(dr||admin?[['requests',t('ลา / OT','Leave / OT')]]:[]),...(admin?[['members',t('จัดการ','Admin')]]:[]),['alerts',t('แจ้งเตือน','Alerts')]]:[]
@@ -75,7 +93,7 @@ function App(){
  e.preventDefault();action('book',{...Object.fromEntries(new FormData(e.target)),...range(a,b),driver,stops,beneficiary_id:beneficiary||null},()=>{go('trips');setStops([blank()]);setBeneficiary('')})
  }}>
  <section><h2>{t('เลือกวันและเวลา','Choose dates and times')}</h2>{times}
- <h2>{t('คนขับ','Drivers')}</h2><small>{t('เว้นระหว่างงาน','Gap between trips')} {data.settings[0].gap} {t('นาที','min')}</small>
+ <h2>{t('คนขับ','Drivers')}</h2><small>{t('เว้นระหว่างงานที่ยังไม่เสร็จ','Buffer for open trips')} {data.settings[0].gap} {t('นาที · จบงานแล้วคืนเวลาทันที','min · Finished trips release their slots immediately')}</small>
  <div className="drivers">{data.drivers.map(d=><button type="button" key={d.id} disabled={!free.includes(d.id)} className={driver===d.id?'active':'light'} onClick={()=>pick(d.id)}>{name(d.id)}<br/>{free.includes(d.id)?driver===d.id?'✓':t('ว่าง','Free'):t('ไม่ว่าง','Busy')}</button>)}</div></section>
  <section><label>{t("จองให้","Book for")}<select value={beneficiary} onChange={e=>setBeneficiary(e.target.value)}><option value="">{t("ตัวเอง","Myself")}</option>{data.people?.filter(x=>x.id!==m.id).map(x=><option key={x.id} value={x.id}>{x.name} · {x.id.slice(0,8)}</option>)}</select></label><label>{t("ผู้เดินทาง / ผู้ติดต่อ","Passenger / contact")}<input name="passenger" required readOnly maxLength={100} value={data.people?.find(x=>x.id===beneficiary)?.name||m.name}/></label><label>{t('โทรศัพท์','Phone')}<input type="tel" name="phone" required minLength={7} maxLength={20}/></label></section>
  {stops.map((s,i)=><section key={i}><h2>{t('จุดที่','Stop')} {i+1}</h2>{['place','task'].map(k=><label key={k}>{k==='place'?t('สถานที่ / ที่อยู่','Place / address'):t('คำสั่งงานและเวลานัด','Instructions and meeting time')}<input required maxLength={k==='task'?500:200} value={s[k]} onChange={e=>setStops(stops.map(x=>x===s?{...s,[k]:e.target.value}:x))}/></label>)}{stops.length>1&&<button type="button" className="light" onClick={()=>setStops(stops.filter(x=>x!==s))}>{t('ลบจุดนี้','Remove stop')}</button>}</section>)}
@@ -89,6 +107,7 @@ function App(){
  return <section key={id}><mark>{w(r.state)}</mark><h2>{name(r.driver)}</h2>
  <strong>{fmt(r.starts)} – {fmt(r.ends)}</strong><p>{t('จองโดย','Booked by')} {r.requester}<br/>{r.passenger} · <a href={'tel:'+r.phone}>{r.phone}</a></p>
  {r.stops.map((s,i)=><div className="stop" key={i}>{i<r.progress?'✓':i+1}　<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.place)} target="_blank" rel="noreferrer">{s.place}</a><br/>{s.task}</div>)}
+ {r.state==='done'&&r.actual_end&&<p>{t('จบงานจริง','Actual finish')} · {fmt(r.actual_end)}</p>}
  {r.problem&&<p>{r.problem}</p>}
  {dr&&open&&r.state!=='issue'&&<>
  <button onClick={()=>action(({confirmed:'ack',ack:'start',running:'next'})[r.state],{id})}>{r.state==='confirmed'?t('รับทราบ','Acknowledge'):r.state==='ack'?t('เริ่มงาน','Start trip'):r.progress+1===r.stops.length?t('จบงาน','Finish trip'):t('เสร็จจุดที่ ','Complete stop ')+(r.progress+1)}</button>
