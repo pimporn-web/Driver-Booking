@@ -1,0 +1,36 @@
+*{box-sizing:border-box}
+body{margin:0;background:#e2eaf0;color:#183653;font:16px/1.55 system-ui,"Leelawadee UI",sans-serif}
+main{margin:auto;max-width:700px;background:#f5f8fa;padding:0 16px 48px;min-height:100dvh;border-top:4px solid #0088cc}
+header,.bar,nav,.times{display:flex;align-items:center;gap:8px}
+header{padding:16px;background:white;justify-content:space-between;margin:0 -16px 12px}
+header img{width:min(49vw,188px)}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+button,input,select{font:inherit;width:100%;min-width:0;min-height:46px;padding:10px;border-radius:9px;margin:5px 0;border:1px solid #bccdd9;background:white;color:#123550}
+button{cursor:pointer;font-weight:600;background:#0066ae;border:none;color:white}
+.light,nav button{background:#e5f0f7;color:#12598b}
+button:disabled{opacity:.49;cursor:default}
+header button,.bar button{width:auto;padding-inline:13px}
+.bar{flex-wrap:wrap}.bar strong{flex:1;overflow-wrap:anywhere}
+nav{overflow:auto;gap:4px;margin-bottom:8px}
+nav button{width:auto;flex:auto;white-space:nowrap;font-size:14px}
+.active{background:#034ea2;color:white}
+section,.cover{background:white;border-radius:16px;padding:20px;margin:13px 0;overflow-wrap:anywhere;box-shadow:0 3px 14px #124d730b}
+.cover{background:linear-gradient(118deg,#073d86,#007eb5);color:white}
+.cover small{color:#c6f3ff;letter-spacing:1.5px}
+.login{max-width:468px;margin:5vh auto}
+.login .cover{padding:28px 24px 0;border-radius:18px 18px 0 0;margin:0}
+.login section{margin:0;border-radius:0 0 18px 18px;padding:24px}
+.login svg{display:block;width:100%}
+.line{background:#00813c;margin:10px 0 15px}
+h1,h2,p{margin:5px 0 10px}h1{font-size:29px}h2{font-size:19px;color:#034e95}
+small,label{font-size:14px;color:#50657b}
+label{display:block;margin:6px 0;min-width:0;flex:1}
+input,select{font-size:16px}
+.times{flex-wrap:wrap}.times label{flex-basis:210px}
+.drivers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.drivers button{padding:9px 1px;font-size:14px}
+.stop{border-left:3px solid #00b5ad;margin:14px 0;padding-left:13px;white-space:pre-wrap}
+mark{float:right;font-size:13px;background:#dbf4f1;color:#046962;border-radius:15px;padding:4px 10px}
+a{color:#0063aa}
+aside,progress{position:sticky;top:0;z-index:3;width:100%}
+aside{background:#fff3cb;color:#694710;padding:14px;cursor:pointer}
