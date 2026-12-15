@@ -13,6 +13,7 @@ const words={
 function App(){
  const [en,setEn]=state(localStorage.getItem('lang')==='en'),[data,setData]=state(null),[busy,lock]=state(true),[notice,say]=state(''),[page,go]=state('trips')
  const [a,A]=state(dateTime(Math.ceil((Date.now()+3600000)/900000)*900000)),[b,B]=state(dateTime(Math.ceil((Date.now()+7200000)/900000)*900000))
+ const [beneficiary,setBeneficiary]=state('')
  const [stops,setStops]=state([blank()]),[free,setFree]=state([]),[driver,pick]=state(null),[category,cat]=state('leave')
  const t=(th,english)=>en?english:th, w=k=>words[k]?.[+en]||k
  const m=data?.me,admin=m?.kind==='admin',dr=m?.kind==='driver',allowed=admin||dr||m?.kind==='staff'
@@ -22,6 +23,7 @@ function App(){
  if(!id){setData(null);return}
  const me=await read(db.from('members').select('*').eq('id',id).single())
  const next={me}
+ if(['staff','admin'].includes(me.kind))next.people=await act('people',{})
  if(['staff','admin','driver'].includes(me.kind)){
  const tables=['drivers','trips','settings','alerts',...(me.kind==='staff'?[]:['requests']),...(me.kind==='admin'?['members']:[])]
  await Promise.all(tables.map(async table=>{
@@ -70,12 +72,12 @@ function App(){
  {!allowed?<section><h2>{w(m.kind)}</h2><p>{t('แจ้งรหัสนี้แก่ผู้ดูแลเพื่อยืนยันตัวตน','Share this reference with your administrator to verify your identity.')}</p><code>{m.id}</code></section>:<>
  <nav>{tabs.map(([id,label])=><button key={id} className={page===id?'active':''} onClick={()=>{go(id);say('')}}>{label}</button>)}</nav>
  {page==='book'&&!dr&&<form onSubmit={e=>{
- e.preventDefault();action('book',{...Object.fromEntries(new FormData(e.target)),...range(a,b),driver,stops},()=>{go('trips');setStops([blank()])})
+ e.preventDefault();action('book',{...Object.fromEntries(new FormData(e.target)),...range(a,b),driver,stops,beneficiary_id:beneficiary||null},()=>{go('trips');setStops([blank()]);setBeneficiary('')})
  }}>
  <section><h2>{t('เลือกวันและเวลา','Choose dates and times')}</h2>{times}
  <h2>{t('คนขับ','Drivers')}</h2><small>{t('เว้นระหว่างงาน','Gap between trips')} {data.settings[0].gap} {t('นาที','min')}</small>
  <div className="drivers">{data.drivers.map(d=><button type="button" key={d.id} disabled={!free.includes(d.id)} className={driver===d.id?'active':'light'} onClick={()=>pick(d.id)}>{name(d.id)}<br/>{free.includes(d.id)?driver===d.id?'✓':t('ว่าง','Free'):t('ไม่ว่าง','Busy')}</button>)}</div></section>
- <section><label>{t('ผู้เดินทาง / ผู้ติดต่อ','Passenger / contact')}<input name="passenger" required maxLength={100} defaultValue={m.name}/></label><label>{t('โทรศัพท์','Phone')}<input type="tel" name="phone" required minLength={7} maxLength={20}/></label></section>
+ <section><label>{t("จองให้","Book for")}<select value={beneficiary} onChange={e=>setBeneficiary(e.target.value)}><option value="">{t("ตัวเอง","Myself")}</option>{data.people?.filter(x=>x.id!==m.id).map(x=><option key={x.id} value={x.id}>{x.name} · {x.id.slice(0,8)}</option>)}</select></label><label>{t("ผู้เดินทาง / ผู้ติดต่อ","Passenger / contact")}<input name="passenger" required readOnly maxLength={100} value={data.people?.find(x=>x.id===beneficiary)?.name||m.name}/></label><label>{t('โทรศัพท์','Phone')}<input type="tel" name="phone" required minLength={7} maxLength={20}/></label></section>
  {stops.map((s,i)=><section key={i}><h2>{t('จุดที่','Stop')} {i+1}</h2>{['place','task'].map(k=><label key={k}>{k==='place'?t('สถานที่ / ที่อยู่','Place / address'):t('คำสั่งงานและเวลานัด','Instructions and meeting time')}<input required maxLength={k==='task'?500:200} value={s[k]} onChange={e=>setStops(stops.map(x=>x===s?{...s,[k]:e.target.value}:x))}/></label>)}{stops.length>1&&<button type="button" className="light" onClick={()=>setStops(stops.filter(x=>x!==s))}>{t('ลบจุดนี้','Remove stop')}</button>}</section>)}
  <button type="button" className="light" disabled={stops.length>=30} onClick={()=>setStops([...stops,blank()])}>＋ {t('เพิ่มจุดหมาย','Add stop')}</button><button disabled={!driver||!free.includes(driver)}>{t('ยืนยันการจอง','Confirm booking')}</button></form>}
 
@@ -91,7 +93,7 @@ function App(){
  {dr&&open&&r.state!=='issue'&&<>
  <button onClick={()=>action(({confirmed:'ack',ack:'start',running:'next'})[r.state],{id})}>{r.state==='confirmed'?t('รับทราบ','Acknowledge'):r.state==='ack'?t('เริ่มงาน','Start trip'):r.progress+1===r.stops.length?t('จบงาน','Finish trip'):t('เสร็จจุดที่ ','Complete stop ')+(r.progress+1)}</button>
  {r.state!=='running'&&<button className="light" onClick={()=>{const problem=prompt(t('ระบุปัญหา','Describe the issue'));if(problem?.trim())action('issue',{id,problem})}}>{t('แจ้งปัญหา','Report issue')}</button>}</>}
- {open&&r.state!=='running'&&!dr&&<>
+ {open&&r.state!=='running'&&!dr&&(admin||r.owner_id===m.id)&&<>
  {admin&&<form onSubmit={e=>{e.preventDefault();action('assign',{id,driver:+e.target.replacement.value})}}><select required name="replacement" aria-label="Replacement"><option value="">{t('เลือกคนแทน','Replacement driver')}</option>{data.drivers.filter(d=>d.id!==r.driver).map(d=><option key={d.id} value={d.id}>{name(d.id)}</option>)}</select><button>{t('เปลี่ยนคนขับ','Reassign')}</button></form>}
  <button className="light" onClick={()=>confirm(t('ยกเลิกงานนี้?','Cancel trip?'))&&action('cancel',{id})}>{t('ยกเลิกการจอง','Cancel booking')}</button></>}
  </section>})}</>}
@@ -108,6 +110,7 @@ function App(){
  {r.category==='ot'&&<p>{Math.floor(mins/60)} {t('ชม.','hr')} {mins%60} {t('นาที','min')}</p>}<p>{r.note}</p>
  {admin&&r.state==='pending'&&<div className="bar">{['approved','declined'].map((op,i)=><button key={op} className={i?'light':''} onClick={()=>action(op,{id:r.id})}>{i?t('ไม่อนุมัติ','Decline'):t('อนุมัติ','Approve')}</button>)}</div>}</section>})}</>}
  {page==='members'&&admin&&<>
+ <section><h2>{t('เพิ่มคนขับ','Add driver')}</h2><form onSubmit={e=>{e.preventDefault();const form=e.target;action('add_driver',Object.fromEntries(new FormData(form)),()=>form.reset())}}><label>{t('ชื่อภาษาไทย','Thai name')}<input name="name" required maxLength={100}/></label><label>{t('ชื่อภาษาอังกฤษ','English name')}<input name="english" required maxLength={100}/></label><button>{t('เพิ่มคนขับ','Add driver')}</button></form></section>
  <section><form onSubmit={e=>{e.preventDefault();action('gap',{gap:+e.target.gap.value})}}><label>{t('ระยะห่างระหว่างงาน (นาที)','Buffer (minutes)')}<input type="number" min="0" max="180" required name="gap" defaultValue={data.settings[0].gap}/></label><button>{t('บันทึก','Save')}</button></form></section>
  {data.members.filter(r=>r.id!==m.id).map(r=><section key={r.id+r.kind+r.driver}><h2>{r.name} · {w(r.kind)}</h2><code>{r.id}</code>
  <form onSubmit={e=>{e.preventDefault();const v=e.target.access.value;if(confirm(t('ยืนยันตัวตนเจ้าของบัญชีและเปลี่ยนสิทธิ์?','Identity verified? Change access?')))action('access',{id:r.id,kind:+v?'driver':v,driver:+v||null})}}>
