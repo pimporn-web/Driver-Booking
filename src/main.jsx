@@ -1,0 +1,120 @@
+import React,{useState as state,useEffect} from 'react'
+import {createRoot} from 'react-dom/client'
+import {act,db,read,login,init} from './lib/supabaseClient'
+import logo from '../thsg-logo.svg'
+import './style.css'
+
+const dateTime=v=>new Date(v+7*3600000).toISOString().slice(0,16)
+const range=(a,b)=>({starts:a+':00+07:00',ends:b+':00+07:00'})
+const blank=()=>({place:'',task:''})
+const words={
+ confirmed:['รอรับทราบ','Confirmed'],ack:['รับทราบแล้ว','Acknowledged'],running:['กำลังทำงาน','In progress'],done:['เสร็จแล้ว','Completed'],issue:['รอจัดคนแทน','Reassign'],cancelled:['ยกเลิกแล้ว','Cancelled'],leave:['วันลา','Leave'],ot:['โอที','Overtime'],pending:['รอตรวจสอบ','Pending'],approved:['อนุมัติแล้ว','Approved'],declined:['ไม่อนุมัติ','Declined'],admin:['ผู้ดูแล','Admin'],staff:['ผู้จอง','Staff'],driver:['คนขับ','Driver'],disabled:['ปิดสิทธิ์','Disabled'],book:['จองงานใหม่','New booking'],assign:['เปลี่ยนคนขับ','Reassigned'],cancel:['ยกเลิกงาน','Cancelled'],start:['เริ่มงาน','Started'],next:['อัปเดตงาน','Trip update']
+}
+function App(){
+ const [en,setEn]=state(localStorage.getItem('lang')==='en'),[data,setData]=state(null),[busy,lock]=state(true),[notice,say]=state(''),[page,go]=state('trips')
+ const [a,A]=state(dateTime(Math.ceil((Date.now()+3600000)/900000)*900000)),[b,B]=state(dateTime(Math.ceil((Date.now()+7200000)/900000)*900000))
+ const [stops,setStops]=state([blank()]),[free,setFree]=state([]),[driver,pick]=state(null),[category,cat]=state('leave')
+ const t=(th,english)=>en?english:th, w=k=>words[k]?.[+en]||k
+ const m=data?.me,admin=m?.kind==='admin',dr=m?.kind==='driver',allowed=admin||dr||m?.kind==='staff'
+ const name=id=>data.drivers.find(d=>d.id===id)?.[en?'english':'name']
+ const fmt=v=>new Date(v).toLocaleString(t('th-TH','en-GB'),{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Bangkok'})
+ async function load(id){
+ if(!id){setData(null);return}
+ const me=await read(db.from('members').select('*').eq('id',id).single())
+ const next={me}
+ if(['staff','admin','driver'].includes(me.kind)){
+ const tables=['drivers','trips','settings','alerts',...(me.kind==='staff'?[]:['requests']),...(me.kind==='admin'?['members']:[])]
+ await Promise.all(tables.map(async table=>{
+ let query=db.from(table).select('*')
+ if(table==='alerts')query=query.order('created_at',{ascending:false}).limit(40)
+ else if(['trips','requests'].includes(table))query=query.order('starts',{ascending:table==='trips'})
+ else query=query.order('id')
+ next[table]=await read(query)
+ }))
+ }
+ setData(next)
+ }
+ async function run(fn){
+ lock(true);say('')
+ try{await fn()}catch(e){
+ say(e.message==='setup'?t('ยังไม่ได้ตั้งค่า LINE สำหรับ URL นี้ กรุณาติดต่อผู้ดูแล','LINE is not configured for this URL. Contact your administrator.'):e.message==='busy'?t('ช่วงเวลานี้ไม่ว่าง กรุณาเลือกใหม่','Time unavailable. Choose another slot.'):e.message==='reassign_first'?t('กรุณาจัดคนแทนก่อนอนุมัติลา','Reassign overlapping trips first.'):t('ทำรายการไม่ได้ ตรวจข้อมูล สิทธิ์ หรือการเชื่อมต่อ แล้วลองใหม่','Check your details, access or connection and retry.'))
+ }finally{lock(false)}
+ }
+ useEffect(()=>{run(async()=>{await load(await init())})
+ const {data:{subscription}}=db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setData(null)})
+ return ()=>subscription.unsubscribe()},[])
+ useEffect(()=>{document.documentElement.lang=en?'en':'th'},[en])
+ const reload=()=>load(m.id)
+ function action(op,p,after){
+ run(async()=>{await act(op,p);after?.();await reload();say(t('บันทึกแล้ว','Saved'))})
+ }
+ useEffect(()=>{
+ setFree([]);pick(null)
+ if(page!=='book'||!allowed||!a||!b||a>=b)return
+ let active=true
+ act('free',range(a,b)).then(rows=>{if(active)setFree(rows)}).catch(()=>{if(active)say(t('ตรวจเวลาไม่ได้','Could not load availability'))})
+ return ()=>{active=false}
+ },[page,a,b,data])
+ const times=<><div className="times">{[[a,A,t('เริ่ม','Start')],[b,B,t('สิ้นสุด','End')]].map(([value,set,label])=><label key={label}>{label}<input type="datetime-local" required value={value} onChange={e=>set(e.target.value)}/></label>)}</div><small>{t('เวลาไทย · เวลางานปกติ','Bangkok time · Regular hours')} 08:00–17:00</small></>
+ const tabs=allowed?[['trips',t('ตารางงาน','Trips')],...(!dr?[['book',t('จองใหม่','Book')]]:[]),...(dr||admin?[['requests',t('ลา / OT','Leave / OT')]]:[]),...(admin?[['members',t('จัดการ','Admin')]]:[]),['alerts',t('แจ้งเตือน','Alerts')]]:[]
+ const upcoming=data?.trips?.filter(r=>!['done','cancelled'].includes(r.state))||[]
+ function signout(){run(async()=>{await read(db.auth.signOut({scope:'local'}));location.replace(location.pathname)})}
+ return <main>
+ <header><img src={logo} alt="Thung Hua Sinn Group"/><button className="light" disabled={busy} onClick={()=>{const lang=en?'th':'en';localStorage.setItem('lang',lang);setEn(!en);if(allowed)action('language',{lang})}}>{t('English','ไทย')}</button></header>
+ {notice&&<aside role="status" onClick={()=>say('')}>{notice} ×</aside>}
+ {busy&&<progress/>}
+ <fieldset disabled={busy}>
+ {!m?<article className="login"><div className="cover"><small>THSG　 /　 STAFF SERVICES</small><h1>{t('จองคนขับรถ','Driver Booking')}</h1><p>{t('จองเวลา ดูตาราง และติดตามงาน','Book a driver and manage your schedule')}</p><svg viewBox="0 0 360 122" aria-hidden="true"><path d="M0 103H360M10 103V63H44V103M52 103V25H90V103M100 103V50H130V103M258 103V38H295V103M309 103V12H336V103" fill="none" stroke="#ffffff50" strokeWidth="2"/><path d="M79 96V77Q80 67 111 62L143 36Q151 29 198 32L239 60L267 67Q276 69 280 96Z" fill="white"/><path d="M125 60L152 38H173V60M181 38H197L230 60H181" fill="#036ca5"/>{[120,239].map(x=><g key={x}><circle cx={x} cy="94" r="17" fill="#122f56"/><circle cx={x} cy="94" r="8" fill="#b4e8f8"/></g>)}</svg></div>
+ <section><h2>{t('สำหรับพนักงานและคนขับ','Staff and drivers')}</h2><p>{t('ใช้บัญชี LINE ของคุณ ไม่ต้องตั้งรหัสผ่านใหม่','Use your LINE account. No extra password needed.')}</p><button className="line" onClick={()=>run(()=>login(en?'en':'th'))}>{t('เข้าสู่ระบบด้วย LINE','Log in with LINE')}</button><small>{t('ครั้งแรกต้องให้ผู้ดูแลยืนยันสิทธิ์','First-time access requires administrator approval.')}</small></section></article>:
+ <><div className="bar"><strong>{m.name} · {w(m.kind)}</strong><button className="light" onClick={()=>run(reload)}>↻ {t('โหลดใหม่','Refresh')}</button><button className="light" onClick={signout}>{t('ออก','Sign out')}</button></div>
+ {!allowed?<section><h2>{w(m.kind)}</h2><p>{t('แจ้งรหัสนี้แก่ผู้ดูแลเพื่อยืนยันตัวตน','Share this reference with your administrator to verify your identity.')}</p><code>{m.id}</code></section>:<>
+ <nav>{tabs.map(([id,label])=><button key={id} className={page===id?'active':''} onClick={()=>{go(id);say('')}}>{label}</button>)}</nav>
+ {page==='book'&&!dr&&<form onSubmit={e=>{
+ e.preventDefault();action('book',{...Object.fromEntries(new FormData(e.target)),...range(a,b),driver,stops},()=>{go('trips');setStops([blank()])})
+ }}>
+ <section><h2>{t('เลือกวันและเวลา','Choose dates and times')}</h2>{times}
+ <h2>{t('คนขับ','Drivers')}</h2><small>{t('เว้นระหว่างงาน','Gap between trips')} {data.settings[0].gap} {t('นาที','min')}</small>
+ <div className="drivers">{data.drivers.map(d=><button type="button" key={d.id} disabled={!free.includes(d.id)} className={driver===d.id?'active':'light'} onClick={()=>pick(d.id)}>{name(d.id)}<br/>{free.includes(d.id)?driver===d.id?'✓':t('ว่าง','Free'):t('ไม่ว่าง','Busy')}</button>)}</div></section>
+ <section><label>{t('ผู้เดินทาง / ผู้ติดต่อ','Passenger / contact')}<input name="passenger" required maxLength={100} defaultValue={m.name}/></label><label>{t('โทรศัพท์','Phone')}<input type="tel" name="phone" required minLength={7} maxLength={20}/></label></section>
+ {stops.map((s,i)=><section key={i}><h2>{t('จุดที่','Stop')} {i+1}</h2>{['place','task'].map(k=><label key={k}>{k==='place'?t('สถานที่ / ที่อยู่','Place / address'):t('คำสั่งงานและเวลานัด','Instructions and meeting time')}<input required maxLength={k==='task'?500:200} value={s[k]} onChange={e=>setStops(stops.map(x=>x===s?{...s,[k]:e.target.value}:x))}/></label>)}{stops.length>1&&<button type="button" className="light" onClick={()=>setStops(stops.filter(x=>x!==s))}>{t('ลบจุดนี้','Remove stop')}</button>}</section>)}
+ <button type="button" className="light" disabled={stops.length>=30} onClick={()=>setStops([...stops,blank()])}>＋ {t('เพิ่มจุดหมาย','Add stop')}</button><button disabled={!driver||!free.includes(driver)}>{t('ยืนยันการจอง','Confirm booking')}</button></form>}
+
+ {page==='trips'&&<>
+ <div className="cover"><small>DRIVER BOOKING</small><h1>{admin?t('ตารางรวม','All trips'):t('ตารางของฉัน','My trips')}</h1>{upcoming.length} {t('งานที่ยังไม่จบ','open trips')}</div>
+ {!data.trips.length&&<section>{t('ยังไม่มีงาน','No trips yet')}</section>}
+ {[...upcoming,...data.trips.filter(r=>!upcoming.includes(r)).reverse()].map(r=>{
+ const open=upcoming.includes(r),id=r.id
+ return <section key={id}><mark>{w(r.state)}</mark><h2>{name(r.driver)}</h2>
+ <strong>{fmt(r.starts)} – {fmt(r.ends)}</strong><p>{t('จองโดย','Booked by')} {r.requester}<br/>{r.passenger} · <a href={'tel:'+r.phone}>{r.phone}</a></p>
+ {r.stops.map((s,i)=><div className="stop" key={i}>{i<r.progress?'✓':i+1}　<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.place)} target="_blank" rel="noreferrer">{s.place}</a><br/>{s.task}</div>)}
+ {r.problem&&<p>{r.problem}</p>}
+ {dr&&open&&r.state!=='issue'&&<>
+ <button onClick={()=>action(({confirmed:'ack',ack:'start',running:'next'})[r.state],{id})}>{r.state==='confirmed'?t('รับทราบ','Acknowledge'):r.state==='ack'?t('เริ่มงาน','Start trip'):r.progress+1===r.stops.length?t('จบงาน','Finish trip'):t('เสร็จจุดที่ ','Complete stop ')+(r.progress+1)}</button>
+ {r.state!=='running'&&<button className="light" onClick={()=>{const problem=prompt(t('ระบุปัญหา','Describe the issue'));if(problem?.trim())action('issue',{id,problem})}}>{t('แจ้งปัญหา','Report issue')}</button>}</>}
+ {open&&r.state!=='running'&&!dr&&<>
+ {admin&&<form onSubmit={e=>{e.preventDefault();action('assign',{id,driver:+e.target.replacement.value})}}><select required name="replacement" aria-label="Replacement"><option value="">{t('เลือกคนแทน','Replacement driver')}</option>{data.drivers.filter(d=>d.id!==r.driver).map(d=><option key={d.id} value={d.id}>{name(d.id)}</option>)}</select><button>{t('เปลี่ยนคนขับ','Reassign')}</button></form>}
+ <button className="light" onClick={()=>confirm(t('ยกเลิกงานนี้?','Cancel trip?'))&&action('cancel',{id})}>{t('ยกเลิกการจอง','Cancel booking')}</button></>}
+ </section>})}</>}
+ {page==='requests'&&(admin||dr)&&<>
+ {dr&&<section><form onSubmit={e=>{e.preventDefault();const form=e.target;action(category,{...range(a,b),...Object.fromEntries(new FormData(form))},()=>form.reset())}}>
+ <select aria-label="Request" value={category} onChange={e=>cat(e.target.value)}><option value="leave">{w('leave')}</option><option value="ot">{w('ot')}</option></select>
+ {times}
+ {category==='ot'&&<label>{t('พัก (นาที)','Break (minutes)')}<input type="number" name="pause" min="0" defaultValue="0" required/></label>}
+ <label>{t('เหตุผล / รายละเอียด','Reason / details')}<input required name="note" maxLength={500}/></label><button>{t('ส่งคำขอ','Submit')}</button></form></section>}
+ {!data.requests.length&&<section>{t('ไม่มีคำขอ','No requests')}</section>}
+ {data.requests.map(r=>{
+ const mins=Math.floor((Date.parse(r.ends)-Date.parse(r.starts))/60000)-r.pause
+ return <section key={r.id}><mark>{w(r.state)}</mark><h2>{name(r.driver)} · {w(r.category)}</h2>{fmt(r.starts)} – {fmt(r.ends)}
+ {r.category==='ot'&&<p>{Math.floor(mins/60)} {t('ชม.','hr')} {mins%60} {t('นาที','min')}</p>}<p>{r.note}</p>
+ {admin&&r.state==='pending'&&<div className="bar">{['approved','declined'].map((op,i)=><button key={op} className={i?'light':''} onClick={()=>action(op,{id:r.id})}>{i?t('ไม่อนุมัติ','Decline'):t('อนุมัติ','Approve')}</button>)}</div>}</section>})}</>}
+ {page==='members'&&admin&&<>
+ <section><form onSubmit={e=>{e.preventDefault();action('gap',{gap:+e.target.gap.value})}}><label>{t('ระยะห่างระหว่างงาน (นาที)','Buffer (minutes)')}<input type="number" min="0" max="180" required name="gap" defaultValue={data.settings[0].gap}/></label><button>{t('บันทึก','Save')}</button></form></section>
+ {data.members.filter(r=>r.id!==m.id).map(r=><section key={r.id+r.kind+r.driver}><h2>{r.name} · {w(r.kind)}</h2><code>{r.id}</code>
+ <form onSubmit={e=>{e.preventDefault();const v=e.target.access.value;if(confirm(t('ยืนยันตัวตนเจ้าของบัญชีและเปลี่ยนสิทธิ์?','Identity verified? Change access?')))action('access',{id:r.id,kind:+v?'driver':v,driver:+v||null})}}>
+ <select name="access" aria-label="Role" defaultValue={r.driver||r.kind}>{['pending','staff','admin','disabled'].map(k=><option key={k} value={k}>{w(k)}</option>)}{data.drivers.map(d=><option key={d.id} value={d.id}>{w('driver')} · {name(d.id)}</option>)}</select><button>{t('กำหนดสิทธิ์','Set access')}</button></form></section>)}</>}
+ {page==='alerts'&&<section><h2>LINE · 18:00</h2><p>{t('เพิ่มเพื่อนบัญชีบริษัทเพื่อรับข้อความทาง LINE','Add the company LINE account to receive updates.')}</p>{!data.alerts.length&&t('ยังไม่มีการแจ้งเตือน','No notifications yet')}{data.alerts.map(r=><div className="stop" key={r.id}>{r.message.startsWith('summary:')?t('สรุปงานวันถัดไป','Next-day schedule')+' · '+r.message.slice(8):w(r.message)}<br/><small>{fmt(r.created_at)}</small></div>)}</section>}
+ </>}</>}
+ </fieldset>
+ </main>
+}
+createRoot(document.getElementById('root')).render(<App/>)

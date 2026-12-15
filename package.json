@@ -1,0 +1,15 @@
+{
+  "name": "driver-booking",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --base=/Driver-Booking/"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.3"
+  }
+}

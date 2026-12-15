@@ -1,0 +1,32 @@
+begin;
+insert into auth.users(id) select ('00000000-0000-4000-a000-00000000000'||n)::uuid from generate_series(1,4) n;
+insert into public.members(id,name,kind,driver) select ('00000000-0000-4000-a000-00000000000'||n)::uuid,'test',case n when 3 then 'driver' when 4 then 'admin' else 'staff' end,case when n=3 then 1 end from generate_series(1,4) n;
+set local role authenticated;
+do $$
+declare p jsonb:='{"starts":"2090-01-01T08:00+07","ends":"2090-01-01T10:00+07","passenger":"T","phone":"0800000000","driver":1,"stops":[{"place":"A","task":"B"}]}'; k jsonb; r jsonb;
+begin
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000001',true);
+k:=public.dispatch_action('book',p);
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000002',true);
+if exists(select from public.trips) then raise exception 'leak';end if;
+p:=p||'{"starts":"2090-01-01T10:29+07","ends":"2090-01-01T11:30+07"}'::jsonb;
+begin perform public.dispatch_action('book',p);raise exception 'overlap';exception when others then if sqlerrm<>'busy' then raise;end if;end;
+perform public.dispatch_action('book',p||'{"starts":"2090-01-01T10:30+07"}'::jsonb);
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000003',true);
+perform public.dispatch_action('ack',jsonb_build_object('id',k));
+r:=public.dispatch_action('leave',p||'{"note":"test"}'::jsonb);
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000004',true);
+begin perform public.dispatch_action('approved',jsonb_build_object('id',r));raise exception 'conflict';exception when others then if sqlerrm<>'reassign_first' then raise;end if;end;
+perform public.dispatch_action('assign',jsonb_build_object('id',k,'driver',2));
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000003',true);
+if exists(select from public.trips where id=(k#>>'{}')::uuid) then raise exception 'reassignment leak';end if;
+r:=public.dispatch_action('ot',p||'{"pause":15,"note":"test"}'::jsonb);
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000004',true);
+perform public.dispatch_action('approved',jsonb_build_object('id',r));
+perform public.dispatch_action('access','{"kind":"disabled","id":"00000000-0000-4000-a000-000000000002"}');
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-a000-000000000002',true);
+if exists(select from public.trips) then raise exception 'disabled leak';end if;
+begin update public.members set kind='admin';raise exception 'role write';exception when insufficient_privilege then null;end;
+end $$;
+select 'passed' as tests;
+rollback;
