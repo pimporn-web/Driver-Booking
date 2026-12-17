@@ -39,12 +39,23 @@ function App(){
  async function run(fn){
  lock(true);say('')
  try{await fn()}catch(e){
+ if(e.message==='line_retry')return say(t('ยืนยันการเข้าสู่ระบบไม่ได้ ลองกด “เข้าสู่ระบบผ่านเบราว์เซอร์” ด้านล่าง','Could not finish sign-in. Try “Sign in through browser” below.'))
  say(e.message==='setup'?t('ยังไม่ได้ตั้งค่า LINE สำหรับ URL นี้ กรุณาติดต่อผู้ดูแล','LINE is not configured for this URL. Contact your administrator.'):e.message==='busy'?t('ช่วงเวลานี้ไม่ว่าง กรุณาเลือกใหม่','Time unavailable. Choose another slot.'):e.message==='reassign_first'?t('กรุณาจัดคนแทนก่อนอนุมัติลา','Reassign overlapping trips first.'):t('ทำรายการไม่ได้ ตรวจข้อมูล สิทธิ์ หรือการเชื่อมต่อ แล้วลองใหม่','Check your details, access or connection and retry.'))
  }finally{lock(false)}
  }
- useEffect(()=>{run(async()=>{await load(await init())})
- const {data:{subscription}}=db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setData(null)})
- return ()=>subscription.unsubscribe()},[])
+ useEffect(()=>{
+ let timer,ready=false,active=true,account
+ run(async()=>{try{account=await init();await load(account)}finally{ready=true}})
+ const {data:{subscription}}=db.auth.onAuthStateChange((event,session)=>{
+   if(event==='SIGNED_OUT'){clearTimeout(timer);account=null;setData(null)}
+   if(ready&&event==='SIGNED_IN'&&session&&account!==session.user.id){
+     clearTimeout(timer)
+     account=session.user.id
+     setData(null)
+     timer=setTimeout(()=>{if(active)run(()=>load(account))},0)
+   }
+ })
+ return ()=>{active=false;clearTimeout(timer);subscription.unsubscribe()}},[])
  useEffect(()=>{document.documentElement.lang=en?'en':'th'},[en])
  const reload=()=>load(m.id)
  function action(op,p,after){
@@ -85,7 +96,9 @@ function App(){
  {busy&&<progress/>}
  <fieldset disabled={busy}>
  {!m?<article className="login"><div className="cover"><small>THSG　 /　 STAFF SERVICES</small><h1>{t('จองคนขับรถ','Driver Booking')}</h1><p>{t('จองเวลา ดูตาราง และติดตามงาน','Book a driver and manage your schedule')}</p><svg viewBox="0 0 360 122" aria-hidden="true"><path d="M0 103H360M10 103V63H44V103M52 103V25H90V103M100 103V50H130V103M258 103V38H295V103M309 103V12H336V103" fill="none" stroke="#ffffff50" strokeWidth="2"/><path d="M79 96V77Q80 67 111 62L143 36Q151 29 198 32L239 60L267 67Q276 69 280 96Z" fill="white"/><path d="M125 60L152 38H173V60M181 38H197L230 60H181" fill="#036ca5"/>{[120,239].map(x=><g key={x}><circle cx={x} cy="94" r="17" fill="#122f56"/><circle cx={x} cy="94" r="8" fill="#b4e8f8"/></g>)}</svg></div>
- <section><h2>{t('สำหรับพนักงานและคนขับ','Staff and drivers')}</h2><p>{t('ใช้บัญชี LINE ของคุณ ไม่ต้องตั้งรหัสผ่านใหม่','Use your LINE account. No extra password needed.')}</p><button className="line" onClick={()=>run(()=>login(en?'en':'th'))}>{t('เข้าสู่ระบบด้วย LINE','Log in with LINE')}</button><small>{t('ครั้งแรกต้องให้ผู้ดูแลยืนยันสิทธิ์','First-time access requires administrator approval.')}</small></section></article>:
+ <section><h2>{t('สำหรับพนักงานและคนขับ','Staff and drivers')}</h2><p>{t('ใช้บัญชี LINE ของคุณ ไม่ต้องตั้งรหัสผ่านใหม่','Use your LINE account. No extra password needed.')}</p><button className="line" onClick={()=>run(()=>login(en?'en':'th'))}>{t('เข้าสู่ระบบด้วย LINE','Log in with LINE')}</button>
+ <button className="light" onClick={()=>run(()=>login(en?'en':'th',true))}>{t('เข้าสู่ระบบผ่านเบราว์เซอร์','Sign in through browser')}</button>
+ <small>{t('ครั้งแรกต้องให้ผู้ดูแลยืนยันสิทธิ์','First-time access requires administrator approval.')}</small></section></article>:
  <><div className="bar"><strong>{m.name} · {w(m.kind)}</strong><button className="light" onClick={()=>run(reload)}>↻ {t('โหลดใหม่','Refresh')}</button><button className="light" onClick={signout}>{t('ออก','Sign out')}</button></div>
  {!allowed?<section><h2>{w(m.kind)}</h2><p>{t('แจ้งรหัสนี้แก่ผู้ดูแลเพื่อยืนยันตัวตน','Share this reference with your administrator to verify your identity.')}</p><code>{m.id}</code></section>:<>
  <nav>{tabs.map(([id,label])=><button key={id} className={page===id?'active':''} onClick={()=>{go(id);say('')}}>{label}</button>)}</nav>
