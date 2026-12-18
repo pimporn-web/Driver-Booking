@@ -30,8 +30,23 @@ begin
  if not public.dispatch_action('free',slot) @> '[-101]' then raise exception 'still busy';end if;
  if public.dispatch_action('free',slot||jsonb_build_object('ends',now()+interval '151 minutes')) @> '[-101]' then raise exception 'buffer lost';end if;
  if public.dispatch_action('free',jsonb_build_object('starts',now()+interval '6h','ends',now()+interval '7h')) @> '[-101]' then raise exception 'leave lost';end if;
- perform public.dispatch_action('book',p||slot);
+ k:=(public.dispatch_action('book',p||slot)#>>'{}')::uuid;
  if public.dispatch_action('free',slot) @> '[-101]' then raise exception 'duplicate allowed';end if;
+ perform set_config('request.jwt.claim.sub',drv,true);
+ perform public.dispatch_action('ack',jsonb_build_object('id',k));
+ perform public.dispatch_action('start',jsonb_build_object('id',k));
+ perform set_config('request.jwt.claim.sub',staff,true);
+ begin
+   perform public.dispatch_action('finish',jsonb_build_object('id',k));
+   raise exception 'staff finished trip';
+ exception when others then
+   if sqlerrm <> 'denied' then raise; end if;
+ end;
+ perform set_config('request.jwt.claim.sub',drv,true);
+ perform public.dispatch_action('finish',jsonb_build_object('id',k));
+ perform set_config('request.jwt.claim.sub',staff,true);
+ if not exists(select from public.trips where id=k and state='done' and progress=2 and actual_end=now()) then raise exception 'direct finish failed';end if;
+ perform public.dispatch_action('book',p||slot);
 end $$;
 select 'passed' as release_test;
 rollback;
