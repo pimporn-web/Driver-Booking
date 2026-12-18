@@ -6,7 +6,8 @@ import './style.css'
 
 const dateTime=v=>new Date(v+7*3600000).toISOString().slice(0,16)
 const range=(a,b)=>({starts:a+':00+07:00',ends:b+':00+07:00'})
-const blank=()=>({place:'',task:''})
+import {BookingFields,Schedule} from './BookingFields'
+import {bookingFields} from './bookingRoute'
 const words={
  confirmed:['รอรับทราบ','Confirmed'],ack:['รับทราบแล้ว','Acknowledged'],running:['กำลังทำงาน','In progress'],done:['เสร็จแล้ว','Completed'],issue:['รอจัดคนแทน','Reassign'],cancelled:['ยกเลิกแล้ว','Cancelled'],leave:['วันลา','Leave'],ot:['โอที','Overtime'],pending:['รอตรวจสอบ','Pending'],approved:['อนุมัติแล้ว','Approved'],declined:['ไม่อนุมัติ','Declined'],admin:['ผู้ดูแล','Admin'],staff:['ผู้จอง','Staff'],driver:['คนขับ','Driver'],disabled:['ปิดสิทธิ์','Disabled'],book:['จองงานใหม่','New booking'],assign:['เปลี่ยนคนขับ','Reassigned'],cancel:['ยกเลิกงาน','Cancelled'],start:['เริ่มงาน','Started'],next:['อัปเดตงาน','Trip update']
 }
@@ -14,7 +15,7 @@ function App(){
  const [en,setEn]=state(localStorage.getItem('lang')==='en'),[data,setData]=state(null),[busy,lock]=state(true),[notice,say]=state(''),[page,go]=state('trips')
  const [a,A]=state(dateTime(Math.ceil((Date.now()+3600000)/900000)*900000)),[b,B]=state(dateTime(Math.ceil((Date.now()+7200000)/900000)*900000))
  const [beneficiary,setBeneficiary]=state('')
- const [stops,setStops]=state([blank()]),[free,setFree]=state([]),[driver,pick]=state(null),[category,cat]=state('leave')
+ const [schedule,setSchedule]=state(null),[free,setFree]=state([]),[driver,pick]=state(null),[category,cat]=state('leave')
  const t=(th,english)=>en?english:th, w=k=>words[k]?.[+en]||k
  const m=data?.me,admin=m?.kind==='admin',dr=m?.kind==='driver',allowed=admin||dr||m?.kind==='staff'
  const name=id=>data.drivers.find(d=>d.id===id)?.[en?'english':'name']
@@ -23,7 +24,11 @@ function App(){
  if(!id){setData(null);return}
  const me=await read(db.from('members').select('*').eq('id',id).single())
  const next={me}
- if(['staff','admin'].includes(me.kind))next.people=await act('people',{})
+ if(['staff','admin'].includes(me.kind)){
+   [next.people,next.phone,next.places]=await Promise.all([
+     act('people',{}),read(db.rpc('booking_phone')),read(db.from('booking_places').select('id,name').order('id'))
+   ])
+ }
  if(['staff','admin','driver'].includes(me.kind)){
  const tables=['drivers','trips','settings','alerts',...(me.kind==='staff'?[]:['requests']),...(me.kind==='admin'?['members']:[])]
  await Promise.all(tables.map(async table=>{
@@ -103,14 +108,19 @@ function App(){
  {!allowed?<section><h2>{w(m.kind)}</h2><p>{t('แจ้งรหัสนี้แก่ผู้ดูแลเพื่อยืนยันตัวตน','Share this reference with your administrator to verify your identity.')}</p><code>{m.id}</code></section>:<>
  <nav>{tabs.map(([id,label])=><button key={id} className={page===id?'active':''} onClick={()=>{go(id);say('')}}>{label}</button>)}</nav>
  {page==='book'&&!dr&&<form onSubmit={e=>{
- e.preventDefault();action('book',{...Object.fromEntries(new FormData(e.target)),...range(a,b),driver,stops,beneficiary_id:beneficiary||null},()=>{go('trips');setStops([blank()]);setBeneficiary('')})
+ e.preventDefault();action('book',{...bookingFields(Object.fromEntries(new FormData(e.target))),...range(a,b),driver,beneficiary_id:beneficiary||null},()=>{go('trips');setSchedule(null);setBeneficiary('')})
  }}>
  <section><h2>{t('เลือกวันและเวลา','Choose dates and times')}</h2>{times}
  <h2>{t('คนขับ','Drivers')}</h2><small>{t('เว้นระหว่างงานที่ยังไม่เสร็จ','Buffer for open trips')} {data.settings[0].gap} {t('นาที · จบงานแล้วคืนเวลาทันที','min · Finished trips release their slots immediately')}</small>
- <div className="drivers">{data.drivers.map(d=><button type="button" key={d.id} disabled={!free.includes(d.id)} className={driver===d.id?'active':'light'} onClick={()=>pick(d.id)}>{name(d.id)}<br/>{free.includes(d.id)?driver===d.id?'✓':t('ว่าง','Free'):t('ไม่ว่าง','Busy')}</button>)}</div></section>
- <section><label>{t("จองให้","Book for")}<select value={beneficiary} onChange={e=>setBeneficiary(e.target.value)}><option value="">{t("ตัวเอง","Myself")}</option>{data.people?.filter(x=>x.id!==m.id).map(x=><option key={x.id} value={x.id}>{x.name} · {x.id.slice(0,8)}</option>)}</select></label><label>{t("ผู้เดินทาง / ผู้ติดต่อ","Passenger / contact")}<input name="passenger" required readOnly maxLength={100} value={data.people?.find(x=>x.id===beneficiary)?.name||m.name}/></label><label>{t('โทรศัพท์','Phone')}<input type="tel" name="phone" required minLength={7} maxLength={20}/></label></section>
- {stops.map((s,i)=><section key={i}><h2>{t('จุดที่','Stop')} {i+1}</h2>{['place','task'].map(k=><label key={k}>{k==='place'?t('สถานที่ / ที่อยู่','Place / address'):t('คำสั่งงานและเวลานัด','Instructions and meeting time')}<input required maxLength={k==='task'?500:200} value={s[k]} onChange={e=>setStops(stops.map(x=>x===s?{...s,[k]:e.target.value}:x))}/></label>)}{stops.length>1&&<button type="button" className="light" onClick={()=>setStops(stops.filter(x=>x!==s))}>{t('ลบจุดนี้','Remove stop')}</button>}</section>)}
- <button type="button" className="light" disabled={stops.length>=30} onClick={()=>setStops([...stops,blank()])}>＋ {t('เพิ่มจุดหมาย','Add stop')}</button><button disabled={!driver||!free.includes(driver)}>{t('ยืนยันการจอง','Confirm booking')}</button></form>}
+ <div className="drivers">{data.drivers.map(d=><div key={d.id}>
+   <button type="button" disabled={!free.includes(d.id)} className={driver===d.id?'active':'light'} onClick={()=>pick(d.id)}>{name(d.id)}<br/>{free.includes(d.id)?driver===d.id?'✓':t('ว่าง','Free'):t('ไม่ว่าง','Busy')}</button>
+   <button type="button" className="calendarLink" aria-label={t('ตารางงาน ','Schedule for ')+name(d.id)} aria-expanded={schedule===d.id} onClick={()=>setSchedule(schedule===d.id?null:d.id)}>{schedule===d.id?t('ปิดตาราง','Close'):t('ดูตาราง','Schedule')}</button>
+ </div>)}</div>
+ {schedule!==null&&<div><h2>{t('ตารางของ','Schedule for')} {name(schedule)}</h2><Schedule key={schedule+a.slice(0,10)} driverId={schedule} firstDay={a.slice(0,10)||dateTime(Date.now()).slice(0,10)} t={t} fmt={fmt}/></div>}
+ </section>
+ <section><label>{t("จองให้","Book for")}<select value={beneficiary} onChange={e=>setBeneficiary(e.target.value)}><option value="">{t("ตัวเอง","Myself")}</option>{data.people?.filter(x=>x.id!==m.id).map(x=><option key={x.id} value={x.id}>{x.name} · {x.id.slice(0,8)}</option>)}</select></label><label>{t("ผู้เดินทาง / ผู้ติดต่อ","Passenger / contact")}<input name="passenger" required readOnly maxLength={100} value={data.people?.find(x=>x.id===beneficiary)?.name||m.name}/></label></section>
+ <BookingFields places={data.places} phone={data.phone} t={t}/>
+ <button disabled={!driver||!free.includes(driver)}>{t('ยืนยันการจอง','Confirm booking')}</button></form>}
 
  {page==='trips'&&<>
  <div className="cover"><small>DRIVER BOOKING</small><h1>{admin?t('ตารางรวม','All trips'):t('ตารางของฉัน','My trips')}</h1>{upcoming.length} {t('งานที่ยังไม่จบ','open trips')}</div>
@@ -118,8 +128,8 @@ function App(){
  {[...upcoming,...data.trips.filter(r=>!upcoming.includes(r)).reverse()].map(r=>{
  const open=upcoming.includes(r),id=r.id
  return <section key={id}><mark>{w(r.state)}</mark><h2>{name(r.driver)}</h2>
- <strong>{fmt(r.starts)} – {fmt(r.ends)}</strong><p>{t('จองโดย','Booked by')} {r.requester}<br/>{r.passenger} · <a href={'tel:'+r.phone}>{r.phone}</a></p>
- {r.stops.map((s,i)=><div className="stop" key={i}>{i<r.progress?'✓':i+1}　<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.place)} target="_blank" rel="noreferrer">{s.place}</a><br/>{s.task}</div>)}
+ <strong>{fmt(r.starts)} – {fmt(r.ends)}</strong><p>{t('จองโดย','Booked by')} {r.requester} · <a href={'tel:'+r.phone}>{r.phone}</a><br/>{t('ผู้เดินทาง','Passenger')} {r.passenger}</p>
+ {r.stops.map((s,i)=><div className="stop" key={i}>{i<r.progress?'✓ ':''}{s.kind==='pickup'?t('รับที่','Pick up at'):s.kind==='dropoff'?t('ส่งที่','Drop off at'):i+1}　<a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.place)} target="_blank" rel="noreferrer">{s.place}</a>{(!s.kind||s.hasInstructions)&&<><br/>{s.task}</>}</div>)}
  {r.state==='done'&&r.actual_end&&<p>{t('จบงานจริง','Actual finish')} · {fmt(r.actual_end)}</p>}
  {r.problem&&<p>{r.problem}</p>}
  {dr&&open&&r.state!=='issue'&&<>
@@ -142,6 +152,22 @@ function App(){
  {r.category==='ot'&&<p>{Math.floor(mins/60)} {t('ชม.','hr')} {mins%60} {t('นาที','min')}</p>}<p>{r.note}</p>
  {admin&&r.state==='pending'&&<div className="bar">{['approved','declined'].map((op,i)=><button key={op} className={i?'light':''} onClick={()=>action(op,{id:r.id})}>{i?t('ไม่อนุมัติ','Decline'):t('อนุมัติ','Approve')}</button>)}</div>}</section>})}</>}
  {page==='members'&&admin&&<>
+ <section><h2>{t('สถานที่รับ–ส่ง','Pickup and drop-off locations')}</h2>
+ <form onSubmit={e=>{
+  e.preventDefault()
+  const form=e.currentTarget
+  const place=form.elements.namedItem('place').value.trim()
+  if(!place)return
+  run(async()=>{
+    const {error}=await db.from('booking_places').insert({name:place})
+    if(error?.code==='23505')return say(t('มีสถานที่นี้แล้ว','Location already exists'))
+    if(error)throw error
+    form.reset();await reload();say(t('เพิ่มสถานที่แล้ว','Location added'))
+  })
+ }}>
+ <label>{t('ชื่อสถานที่หรือที่อยู่','Location or address')}<input name="place" required maxLength={200}/></label>
+ <button>{t('เพิ่มสถานที่','Add location')}</button>
+ </form><details><summary>{t('รายการสถานที่','Locations')} ({data.places.length})</summary><ul>{data.places.map(p=><li key={p.id}>{p.name}</li>)}</ul></details></section>
  <section><h2>{t('เพิ่มคนขับ','Add driver')}</h2><form onSubmit={e=>{e.preventDefault();const form=e.target;action('add_driver',Object.fromEntries(new FormData(form)),()=>form.reset())}}><label>{t('ชื่อภาษาไทย','Thai name')}<input name="name" required maxLength={100}/></label><label>{t('ชื่อภาษาอังกฤษ','English name')}<input name="english" required maxLength={100}/></label><button>{t('เพิ่มคนขับ','Add driver')}</button></form></section>
  <section><form onSubmit={e=>{e.preventDefault();action('gap',{gap:+e.target.gap.value})}}><label>{t('ระยะห่างระหว่างงาน (นาที)','Buffer (minutes)')}<input type="number" min="0" max="180" required name="gap" defaultValue={data.settings[0].gap}/></label><button>{t('บันทึก','Save')}</button></form></section>
  {data.members.filter(r=>r.id!==m.id).map(r=><section key={r.id+r.kind+r.driver}><h2>{r.name} · {w(r.kind)}</h2><code>{r.id}</code>
