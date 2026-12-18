@@ -9,7 +9,7 @@ const range=(a,b)=>({starts:a+':00+07:00',ends:b+':00+07:00'})
 import {BookingFields,Schedule} from './BookingFields'
 import {bookingFields} from './bookingRoute'
 const words={
- confirmed:['รอรับทราบ','Confirmed'],ack:['รับทราบแล้ว','Acknowledged'],running:['กำลังทำงาน','In progress'],done:['เสร็จแล้ว','Completed'],issue:['รอจัดคนแทน','Reassign'],cancelled:['ยกเลิกแล้ว','Cancelled'],leave:['วันลา','Leave'],ot:['โอที','Overtime'],pending:['รอตรวจสอบ','Pending'],approved:['อนุมัติแล้ว','Approved'],declined:['ไม่อนุมัติ','Declined'],admin:['ผู้ดูแล','Admin'],staff:['ผู้จอง','Staff'],driver:['คนขับ','Driver'],disabled:['ปิดสิทธิ์','Disabled'],book:['จองงานใหม่','New booking'],assign:['เปลี่ยนคนขับ','Reassigned'],cancel:['ยกเลิกงาน','Cancelled'],start:['เริ่มงาน','Started'],next:['อัปเดตงาน','Trip update']
+ confirmed:['รอรับทราบ','Confirmed'],ack:['รับทราบแล้ว','Acknowledged'],running:['กำลังทำงาน','In progress'],done:['เสร็จแล้ว','Completed'],issue:['รอจัดคนแทน','Reassign'],cancelled:['ยกเลิกแล้ว','Cancelled'],leave:['วันลา','Leave'],ot:['โอที','Overtime'],pending:['รอตรวจสอบ','Pending'],approved:['อนุมัติแล้ว','Approved'],declined:['ไม่อนุมัติ','Declined'],admin:['ผู้ดูแล','Admin'],staff:['ผู้จอง','Staff'],driver:['คนขับ','Driver'],disabled:['ปิดสิทธิ์','Disabled'],book:['จองงานใหม่','New booking'],assign:['เปลี่ยนคนขับ','Reassigned'],cancel:['ยกเลิกงาน','Cancelled'],start:['เริ่มงาน','Started'],finish:['จบงานแล้ว','Trip finished'],next:['อัปเดตงาน','Trip update']
 }
 function App(){
  const [en,setEn]=state(localStorage.getItem('lang')==='en'),[data,setData]=state(null),[busy,lock]=state(true),[notice,say]=state(''),[page,go]=state('trips')
@@ -133,7 +133,13 @@ function App(){
  {r.state==='done'&&r.actual_end&&<p>{t('จบงานจริง','Actual finish')} · {fmt(r.actual_end)}</p>}
  {r.problem&&<p>{r.problem}</p>}
  {dr&&open&&r.state!=='issue'&&<>
- <button onClick={()=>action(({confirmed:'ack',ack:'start',running:'next'})[r.state],{id})}>{r.state==='confirmed'?t('รับทราบ','Acknowledge'):r.state==='ack'?t('เริ่มงาน','Start trip'):r.progress+1===r.stops.length?t('จบงาน','Finish trip'):t('เสร็จจุดที่ ','Complete stop ')+(r.progress+1)}</button>
+ {r.state==='running'?<>
+ {r.progress+1<r.stops.length&&<button className="light" onClick={()=>action('next',{id})}>{t('เสร็จจุดที่ ','Complete stop ')+(r.progress+1)}</button>}
+ <button onClick={()=>{
+   if(r.progress+1<r.stops.length&&!confirm(t('ยังมีจุดที่ไม่ได้กดเสร็จ ยืนยันว่าทำครบทุกจุดและจบงานทันที?','Some stops are unchecked. Confirm all stops are complete and finish now?')))return
+   action('finish',{id})
+ }}>{t('จบงาน','Finish trip')}</button>
+ </>:<button onClick={()=>action(r.state==='confirmed'?'ack':'start',{id})}>{r.state==='confirmed'?t('รับทราบ','Acknowledge'):t('เริ่มงาน','Start trip')}</button>}
  {r.state!=='running'&&<button className="light" onClick={()=>{const problem=prompt(t('ระบุปัญหา','Describe the issue'));if(problem?.trim())action('issue',{id,problem})}}>{t('แจ้งปัญหา','Report issue')}</button>}</>}
  {open&&r.state!=='running'&&!dr&&(admin||r.owner_id===m.id)&&<>
  {admin&&<form onSubmit={e=>{e.preventDefault();action('assign',{id,driver:+e.target.replacement.value})}}><select required name="replacement" aria-label="Replacement"><option value="">{t('เลือกคนแทน','Replacement driver')}</option>{data.drivers.filter(d=>d.id!==r.driver).map(d=><option key={d.id} value={d.id}>{name(d.id)}</option>)}</select><button>{t('เปลี่ยนคนขับ','Reassign')}</button></form>}
