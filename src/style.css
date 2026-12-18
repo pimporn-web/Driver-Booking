@@ -34,3 +34,10 @@ mark{float:right;font-size:13px;background:#dbf4f1;color:#046962;border-radius:1
 a{color:#0063aa}
 aside,progress{position:sticky;top:0;z-index:3;width:100%}
 aside{background:#fff3cb;color:#694710;padding:14px;cursor:pointer}
+.drivers .calendarLink{background:white;color:#005fa8;border:1px solid #aacde6;min-height:44px;margin-top:0}
+.drivers .calendarLink[aria-expanded=true]{background:#daf5ef;color:#065e50}
+textarea{font:inherit;font-size:16px;padding:10px;border:1px solid #bccdd9;border-radius:9px;width:100%;margin-top:5px;resize:vertical}
+hr{border:0;border-top:1px solid #dde7ed;margin:18px 0}
+.schedule .bar button{font-size:14px;flex:1;padding:6px}
+.schedule [aria-live]{margin:12px 0}
+summary{cursor:pointer;padding:10px 0}
